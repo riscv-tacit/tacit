@@ -364,6 +364,11 @@ case object TraceSinkDMAInjector extends SubsystemInjector((p, baseSubsystem) =>
   if (traceEncoderDmaBindings.nonEmpty) {
     traceEncoderDmaBindings.foreach { case (t, c, dmas) =>
       require(dmas.size == 1, s"tile ${t.tileId} must have exactly one trace DMA sink, found ${dmas.size}")
+      // The DMA runs on the tile clock. Its ports cross out of the tile's PRCI
+      // domain, as the tile's master port does: the crossing's source half sits
+      // in the domain, on the tile clock, and its sink half in the bus coupler.
+      val domain = hierarchicalSubsystem.tile_prci_domains.getOrElse(t.tileId,
+        throw new IllegalArgumentException(s"tile ${t.tileId} has a trace DMA sink but no tile PRCI domain"))
       dmas.foreach { s =>
         t { // in the implicit clock domain of tile
           ResourceBinding {
@@ -372,7 +377,7 @@ case object TraceSinkDMAInjector extends SubsystemInjector((p, baseSubsystem) =>
           s.buses.zip(s.dmaNodes).foreach { case (where, node) =>
             val dmaBus = baseSubsystem.locateTLBusWrapper(where)
             dmaBus.coupleFrom(t.tileParams.baseName) { bus =>
-              bus := dmaBus.crossOut(node)(ValName("trace_sink_dma"))(AsynchronousCrossing())
+              bus := domain.crossOut(node)(ValName("trace_sink_dma"))(AsynchronousCrossing())
             }
           }
           t match {
